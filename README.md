@@ -2,7 +2,10 @@
 
 一个开箱即用的 Modbus 主站（Master）调试工具，单文件 `ModbusPoll.exe`，免安装、免运行库下载（使用 Windows 自带的 .NET Framework 4.x），双击即可运行。
 
+> 当前版本 **1.1.0**：新增中英文界面切换。
+
 ![界面预览](docs/demo.png)
+![English UI](docs/demo-en.png)
 
 ## 快速开始
 
@@ -11,6 +14,7 @@
 | 正常启动 | 双击 `ModbusPoll.exe` |
 | 演示模式（内置模拟从站，不需要任何设备） | `ModbusPoll.exe --demo`，程序会在 127.0.0.1:15020 启动模拟从站并自动连接 |
 | 协议自检 | `ModbusPoll.exe --selftest`，执行 37 项 CRC / 编址 / 字序 / TCP·UDP·ASCII 收发 / 异常码测试，结果写入 `selftest.log` |
+| 界面语言 | 右上角下拉框切换「中文 / English」，保存后自动重启生效；也可用 `--lang en` 临时指定 |
 | 重新编译 | 双击 `build.bat`（调用系统 `csc.exe`，无需安装 Visual Studio） |
 
 ## 功能
@@ -24,6 +28,13 @@
 - 超时时间可调（100–60000 ms），连接状态与最后一次错误实时显示。
 - 命令串行执行，读写互不打断；TCP 自动重连，RTU/ASCII 断线自动重开串口。
 - 顶部「新建窗口」可同时开多个实例（多设备并行调试），每个实例自动使用独立配置文件。
+
+### 界面语言
+
+- 右上角「中文 / English」下拉框切换界面语言；选择后写入配置并自动重启，当前连接参数与轮询块保持不变。
+- 语言保存在 `config.xml` 的 `Language` 字段；启动参数 `--lang en` / `--lang zh` 可临时覆盖（不会改配置）。
+- 英文模式覆盖主窗口、三个对话框、右键菜单、表头、状态栏、日志/错误提示与「使用说明」全文；中文模式保持原样。
+- 演示模式同样支持：`ModbusPoll.exe --demo --lang en`。
 
 ### 轮询块（定时读取任务）
 
@@ -106,7 +117,7 @@
 
 ## 界面速览
 
-- **顶部**：通信方式与连接参数、站号扫描、连接/断开、当前状态；右上角「新建窗口 / 使用说明」。
+- **顶部**：通信方式与连接参数、站号扫描、连接/断开、当前状态；右上角「中文 / English」、「新建窗口 / 使用说明」。
 - **左侧**：轮询块列表与增删改按钮。
 - **右侧上**：数值监视表格、数据宽度与字序切换、快捷写入/复制数值。
 - **右侧下**：「写入测试」「原始报文」「报文日志」三个标签页。
@@ -122,17 +133,19 @@ MODBUS poll-jy/
 ├─ app.manifest            # DPI 感知 / 权限清单
 ├─ app.ico                 # 程序图标
 ├─ docs/
-│  ├─ demo.png             # 主界面截图
+│  ├─ demo.png             # 中文界面截图
+│  ├─ demo-en.png          # 英文界面截图
 │  └─ quickwrite.png       # 快捷写入对话框截图
 ├─ src/
-│  ├─ Program.cs           # 入口（--demo / --selftest / --config）
+│  ├─ Program.cs           # 入口（--demo / --selftest / --config / --lang）
 │  ├─ SelfTest.cs          # 37 项协议自检
 │  ├─ Modbus/
 │  │  ├─ ModbusMaster.cs   # 主站协议栈（TCP/UDP/RTU/ASCII、CRC/LRC、原始报文）
 │  │  └─ SimulatedSlave.cs # 演示用模拟从站
 │  ├─ Model/
-│  │  ├─ Config.cs         # config.xml 读写
+│  │  ├─ Config.cs         # config.xml 读写（含 Language）
 │  │  ├─ AddressCodec.cs   # 地址/浮点/数值解析
+│  │  ├─ I18n.cs           # 中英文词典、动态短语替换、控件遍历翻译
 │  │  └─ WordOrders.cs     # 32/64 位四种字序的解码、编码与格式化
 │  └─ UI/
 │     ├─ MainForm.cs       # 主逻辑（轮询线程、UI 刷新、写入、原始报文、日志）
