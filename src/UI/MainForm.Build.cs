@@ -47,6 +47,7 @@ namespace ModbusPoll
         private ComboBox _cboViewMode;
         private Label _lblViewHint;
         private Button _btnNewWindow;
+        private ComboBox _cboLanguage;
         private TextBox _txtRawInput;
         private TextBox _txtRawOutput;
         private CheckBox _chkRawCrc;
@@ -128,16 +129,23 @@ namespace ModbusPoll
 
             Panel helpHost = new Panel();
             helpHost.Dock = DockStyle.Right;
-            helpHost.Width = 248;
+            helpHost.Width = 360;
             helpHost.BackColor = Color.Transparent;
             header.Controls.Add(helpHost);
+
+            _cboLanguage = UiTheme.MakeCombo(96);
+            _cboLanguage.Items.AddRange(new object[] { "中文", "English" });
+            _cboLanguage.SelectedIndex = I18n.IsEnglish ? 1 : 0;
+            _cboLanguage.Location = new Point(16, 18);
+            _cboLanguage.SelectedIndexChanged += OnLanguageChanged;
+            helpHost.Controls.Add(_cboLanguage);
 
             _btnNewWindow = UiTheme.MakeButton("新建窗口", false, 96, 32);
             _btnNewWindow.BackColor = Color.FromArgb(30, 64, 175);
             _btnNewWindow.ForeColor = Color.White;
             _btnNewWindow.FlatAppearance.BorderColor = Color.FromArgb(96, 165, 250);
             _btnNewWindow.FlatAppearance.MouseOverBackColor = Color.FromArgb(37, 99, 235);
-            _btnNewWindow.Location = new Point(16, 18);
+            _btnNewWindow.Location = new Point(128, 18);
             _btnNewWindow.Click += OnNewWindowClick;
             helpHost.Controls.Add(_btnNewWindow);
 
@@ -146,7 +154,7 @@ namespace ModbusPoll
             _btnHelp.ForeColor = Color.White;
             _btnHelp.FlatAppearance.BorderColor = Color.FromArgb(96, 165, 250);
             _btnHelp.FlatAppearance.MouseOverBackColor = Color.FromArgb(37, 99, 235);
-            _btnHelp.Location = new Point(132, 18);
+            _btnHelp.Location = new Point(244, 18);
             _btnHelp.Click += OnHelpClick;
             helpHost.Controls.Add(_btnHelp);
 
@@ -430,8 +438,8 @@ namespace ModbusPoll
         {
             DataGridViewCheckBoxColumn enabled = new DataGridViewCheckBoxColumn();
             enabled.HeaderText = "轮询";
-            enabled.Width = 44;
-            enabled.Tag = 44;
+            enabled.Width = 36;
+            enabled.Tag = 36;
             enabled.ReadOnly = false;
             enabled.SortMode = DataGridViewColumnSortMode.NotSortable;
             _gridBlocks.Columns.Add(enabled);
@@ -439,48 +447,48 @@ namespace ModbusPoll
             DataGridViewTextBoxColumn name = new DataGridViewTextBoxColumn();
             name.HeaderText = "名称";
             name.AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
-            name.MinimumWidth = 96;
-            name.Tag = 96;
+            name.MinimumWidth = 80;
+            name.Tag = 80;
             name.ReadOnly = true;
             name.SortMode = DataGridViewColumnSortMode.NotSortable;
             _gridBlocks.Columns.Add(name);
 
             DataGridViewTextBoxColumn unit = new DataGridViewTextBoxColumn();
             unit.HeaderText = "站号";
-            unit.Width = 46;
-            unit.Tag = 46;
+            unit.Width = 44;
+            unit.Tag = 44;
             unit.ReadOnly = true;
             unit.SortMode = DataGridViewColumnSortMode.NotSortable;
             _gridBlocks.Columns.Add(unit);
 
             DataGridViewTextBoxColumn function = new DataGridViewTextBoxColumn();
             function.HeaderText = "功能码";
-            function.Width = 98;
-            function.Tag = 98;
+            function.Width = 92;
+            function.Tag = 92;
             function.ReadOnly = true;
             function.SortMode = DataGridViewColumnSortMode.NotSortable;
             _gridBlocks.Columns.Add(function);
 
             DataGridViewTextBoxColumn address = new DataGridViewTextBoxColumn();
             address.HeaderText = "地址";
-            address.Width = 52;
-            address.Tag = 52;
+            address.Width = 50;
+            address.Tag = 50;
             address.ReadOnly = true;
             address.SortMode = DataGridViewColumnSortMode.NotSortable;
             _gridBlocks.Columns.Add(address);
 
             DataGridViewTextBoxColumn quantity = new DataGridViewTextBoxColumn();
             quantity.HeaderText = "数量";
-            quantity.Width = 44;
-            quantity.Tag = 44;
+            quantity.Width = 42;
+            quantity.Tag = 42;
             quantity.ReadOnly = true;
             quantity.SortMode = DataGridViewColumnSortMode.NotSortable;
             _gridBlocks.Columns.Add(quantity);
 
             DataGridViewTextBoxColumn period = new DataGridViewTextBoxColumn();
             period.HeaderText = "周期";
-            period.Width = 40;
-            period.Tag = 40;
+            period.Width = 56;
+            period.Tag = 56;
             period.ReadOnly = true;
             period.SortMode = DataGridViewColumnSortMode.NotSortable;
             _gridBlocks.Columns.Add(period);
@@ -584,26 +592,26 @@ namespace ModbusPoll
             viewCaption.Location = new Point(0, 9);
             toolbar.Controls.Add(viewCaption);
 
-            _cboViewMode = UiTheme.MakeCombo(92);
+            _cboViewMode = UiTheme.MakeCombo(150);
             _cboViewMode.Items.AddRange(new object[] { "16 位寄存器", "32 位", "64 位" });
             _cboViewMode.SelectedIndex = 0;
-            _cboViewMode.Location = new Point(60, 4);
+            _cboViewMode.Location = new Point(74, 4);
             _cboViewMode.SelectedIndexChanged += delegate { OnViewModeChanged(); };
             toolbar.Controls.Add(_cboViewMode);
 
             Label orderCaption = UiTheme.MakeLabel("字序", UiTheme.FontSmall, UiTheme.TextMuted);
-            orderCaption.Location = new Point(170, 9);
+            orderCaption.Location = new Point(238, 9);
             toolbar.Controls.Add(orderCaption);
 
-            _cboFloatOrder = UiTheme.MakeCombo(168);
+            _cboFloatOrder = UiTheme.MakeCombo(176);
             _cboFloatOrder.Items.AddRange(WordOrders.GetLabels(4));
             _cboFloatOrder.SelectedIndex = 0;
-            _cboFloatOrder.Location = new Point(200, 4);
+            _cboFloatOrder.Location = new Point(272, 4);
             _cboFloatOrder.SelectedIndexChanged += delegate { RefreshValues(); };
             toolbar.Controls.Add(_cboFloatOrder);
 
             _lblViewHint = UiTheme.MakeLabel("16 位视图下字序不影响整数显示", UiTheme.FontSmall, UiTheme.TextFaint);
-            _lblViewHint.Location = new Point(380, 9);
+            _lblViewHint.Location = new Point(460, 9);
             toolbar.Controls.Add(_lblViewHint);
 
             _gridValues = new DataGridView();
@@ -642,7 +650,7 @@ namespace ModbusPoll
             _tabs.Dock = DockStyle.Fill;
             _tabs.Font = UiTheme.FontBase;
             _tabs.DrawMode = TabDrawMode.OwnerDrawFixed;
-            _tabs.ItemSize = new Size(112, 32);
+            _tabs.ItemSize = new Size(120, 32);
             _tabs.SizeMode = TabSizeMode.Fixed;
             _tabs.Padding = new Point(12, 4);
             _tabs.DrawItem += OnDrawTab;
