@@ -15,6 +15,8 @@ namespace ModbusPoll
             AppDomain.CurrentDomain.UnhandledException += OnUnhandledException;
 
             bool demo = HasArgument(args, "--demo");
+            string configPath = GetArgumentValue(args, "--config");
+            string language = GetArgumentValue(args, "--lang");
 
             if (HasArgument(args, "--selftest"))
             {
@@ -39,7 +41,7 @@ namespace ModbusPoll
 
             try
             {
-                Application.Run(new MainForm(demo, GetArgumentValue(args, "--config")));
+                Application.Run(new MainForm(demo, configPath, language));
             }
             finally
             {
@@ -90,6 +92,13 @@ namespace ModbusPoll
                 string path = Path.Combine(Path.GetDirectoryName(Application.ExecutablePath), "error.log");
                 File.AppendAllText(path, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " " +
                     ex.GetType().Name + ": " + ex.Message + Environment.NewLine + ex.StackTrace + Environment.NewLine);
+                Exception inner = ex.InnerException;
+                while (inner != null)
+                {
+                    File.AppendAllText(path, "  ---> " + inner.GetType().Name + ": " + inner.Message + Environment.NewLine +
+                        inner.StackTrace + Environment.NewLine);
+                    inner = inner.InnerException;
+                }
             }
             catch (Exception) { }
 
