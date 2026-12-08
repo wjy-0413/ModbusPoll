@@ -161,6 +161,7 @@ namespace ModbusPoll
 
             if (string.IsNullOrEmpty(_txtAddress.Text))
                 _txtAddress.Text = _cboType.SelectedIndex == 2 || _cboType.SelectedIndex == 3 ? "00001" : "40001";
+            I18n.ApplyTo(this);
         }
 
         protected override void OnHandleCreated(EventArgs e)
@@ -224,11 +225,11 @@ namespace ModbusPoll
             _running = true;
             _cancelRequested = false;
             _btnSend.Enabled = false;
-            _btnCancel.Text = "停止";
+            _btnCancel.Text = I18n.T("停止");
             _btnCancel.Enabled = true;
             _txtLog.Clear();
             _lblResult.ForeColor = UiTheme.TextMuted;
-            _lblResult.Text = "发送中…";
+            _lblResult.Text = I18n.T("发送中…");
 
             _owner.SubmitQuickWrite(request, delegate { return _cancelRequested; }, OnProgress, OnFinished);
         }
@@ -239,7 +240,7 @@ namespace ModbusPoll
             {
                 _cancelRequested = true;
                 _btnCancel.Enabled = false;
-                _btnCancel.Text = "停止中…";
+                _btnCancel.Text = I18n.T("停止中…");
                 return;
             }
             Close();
@@ -248,6 +249,7 @@ namespace ModbusPoll
         private void OnProgress(int index, int total, bool ok, string message)
         {
             if (IsDisposed || Disposing) return;
+            message = I18n.Dyn(message);
             _txtLog.AppendText(string.Format("[{0}/{1}] {2}", index, total, message) + Environment.NewLine);
             _lblResult.ForeColor = ok ? UiTheme.Success : UiTheme.Danger;
             _lblResult.Text = message;
@@ -258,8 +260,9 @@ namespace ModbusPoll
             if (IsDisposed || Disposing) return;
             _running = false;
             _btnSend.Enabled = true;
-            _btnCancel.Text = "关闭";
+            _btnCancel.Text = I18n.T("关闭");
             _btnCancel.Enabled = true;
+            message = I18n.Dyn(message);
             _txtLog.AppendText("—— " + message + Environment.NewLine);
             _lblResult.ForeColor = ok ? UiTheme.Success : UiTheme.Danger;
             _lblResult.Text = message;
