@@ -1,0 +1,349 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using System.Threading;
+
+namespace ModbusPoll
+{
+    /// <summary>协议与链路自检：不依赖界面，可在命令行运行（--selftest）。</summary>
+    public static class SelfTest
+    {
+        private static readonly StringBuilder Log = new StringBuilder();
+        private static int _pass;
+        private static int _fail;
+
+        public static int Run(string directory)
+        {
+            _pass = 0;
+            _fail = 0;
+            WriteLine("Modbus Poll 自检开始：" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
+            WriteLine("运行目录：" + directory);
+
+            TestCrc();
+            TestAddressParsing();
+            TestFloat();
+            TestWordOrders();
+            TestAsciiFrame();
+            TestTcpRoundTrip();
+            TestUdpRoundTrip();
+            TestSlaveException();
+
+            WriteLine("");
+            WriteLine(string.Format("结果：通过 {0} 项，失败 {1} 项", _pass, _fail));
+
+            string path = Path.Combine(directory, "selftest.log");
+            try
+            {
+                File.WriteAllText(path, Log.ToString(), Encoding.UTF8);
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine("写入日志失败：" + ex.Message);
+            }
+
+            Console.WriteLine(Log.ToString());
+            return _fail == 0 ? 0 : 1;
+        }
+
+        private static void WriteLine(string line)
+        {
+            Log.AppendLine(line);
+        }
+
+        private static void Check(string name, bool condition, string detail)
+        {
+            if (condition)
+            {
+                _pass++;
+                WriteLine("[PASS] " + name + (string.IsNullOrEmpty(detail) ? "" : "  " + detail));
+            }
+            else
+            {
+                _fail++;
+                WriteLine("[FAIL] " + name + (string.IsNullOrEmpty(detail) ? "" : "  " + detail));
+            }
+        }
+
+        private static void TestCrc()
+        {
+            WriteLine("");
+            WriteLine("— 1. CRC16 校验 —");
+            byte[] request = new byte[] { 0x01, 0x03, 0x00, 0x00, 0x00, 0x0A };
+            ushort crc = ModbusCrc.Compute(request);
+            Check("CRC16(01 03 00 00 00 0A) == 0xCDC5", crc == 0xCDC5,
+                string.Format("实际 0x{0:X4}", crc));
+
+            byte[] frame = ModbusMaster.BuildRtuFrame(1, new byte[] { 0x03, 0x00, 0x00, 0x00, 0x0A });
+            Check("RTU 帧拼接", ModbusFormat.Hex(frame) == "01 03 00 00 00 0A C5 CD",
+                ModbusFormat.Hex(frame));
+
+            byte[] another = new byte[] { 0x11, 0x03, 0x00, 0x6B, 0x00, 0x03 };
+            byte[] anotherFrame = ModbusMaster.BuildRtuFrame(0x11,
+                new byte[] { 0x03, 0x00, 0x6B, 0x00, 0x03 });
+            Check("CRC16 与帧尾一致", ModbusCrc.Compute(another) == (ushort)(anotherFrame[6] | (anotherFrame[7] << 8)),
+                ModbusFormat.Hex(anotherFrame));
+        }
+
+        private static void TestAddressParsing()
+        {
+            WriteLine("");
+            WriteLine("— 2. 地址解析 —");
+            ushort address;
+            string error;
+
+            Check("40001 → 保持寄存器偏移 0",
+                AddressCodec.TryParseAddress("40001", BlockFunction.HoldingRegisters, out address, out error) && address == 0,
+                "结果 " + address);
+            Check("40100 → 偏移 99",
+                AddressCodec.TryParseAddress("40100", BlockFunction.HoldingRegisters, out address, out error) && address == 99,
+                "结果 " + address);
+            Check("30005 → 输入寄存器偏移 4",
+                AddressCodec.TryParseAddress("30005", BlockFunction.InputRegisters, out address, out error) && address == 4,
+                "结果 " + address);
+            Check("00010 → 线圈偏移 9",
+                AddressCodec.TryParseAddress("00010", BlockFunction.Coils, out address, out error) && address == 9,
+                "结果 " + address);
+            Check("10003 → 离散输入偏移 2",
+                AddressCodec.TryParseAddress("10003", BlockFunction.DiscreteInputs, out address, out error) && address == 2,
+                "结果 " + address);
+            Check("0x0010 → 偏移 16",
+                AddressCodec.TryParseAddress("0x0010", BlockFunction.HoldingRegisters, out address, out error) && address == 16,
+                "结果 " + address);
+            Check("40001 用于线圈时报错",
+                !AddressCodec.TryParseAddress("40001", BlockFunction.Coils, out address, out error) && !string.IsNullOrEmpty(error),
+                error);
+            Check("显示地址往返一致",
+                AddressCodec.ToDisplayAddress(BlockFunction.HoldingRegisters, 65535) == "105536",
+                AddressCodec.ToDisplayAddress(BlockFunction.HoldingRegisters, 65535));
+
+            ushort[] values;
+            Check("数值解析 10 0x20 -1",
+                AddressCodec.TryParseRegisterValues("10 0x20 -1", out values, out error) && values.Length == 3
+                && values[0] == 10 && values[1] == 32 && values[2] == 65535,
+                error);
+        }
+
+        private static void TestFloat()
+        {
+            WriteLine("");
+            WriteLine("— 3. 浮点换算 —");
+            ushort[] pair = AddressCodec.ParseFloatPair(3.14159f, false);
+            Check("3.14159f → 0x4049,0x0FD0",
+                pair[0] == 0x4049 && pair[1] == 0x0FD0,
+                string.Format("0x{0:X4},0x{1:X4}", pair[0], pair[1]));
+            string text = AddressCodec.FormatFloat(pair[0], pair[1], false);
+            Check("浮点回读 ≈ 3.14159", text.StartsWith("3.14159"), text);
+
+            ushort[] cdab = AddressCodec.ParseFloatPair(3.14159f, true);
+            Check("CDAB 顺序交换", cdab[0] == 0x0FD0 && cdab[1] == 0x4049,
+                string.Format("0x{0:X4},0x{1:X4}", cdab[0], cdab[1]));
+        }
+
+        private static void TestWordOrders()
+        {
+            WriteLine("");
+            WriteLine("— 3.1 32/64 位字序 —");
+            for (int order = 0; order < 4; order++)
+            {
+                ushort[] words = WordOrders.Encode32(0x12345678, order);
+                uint decoded = WordOrders.Decode32(words[0], words[1], order);
+                Check("32 位往返 " + WordOrders.Label(4, order), decoded == 0x12345678,
+                    string.Format("0x{0:X4} 0x{1:X4} → 0x{2:X8}", words[0], words[1], decoded));
+
+                ushort[] wide = WordOrders.Encode64(0x0123456789ABCDEFUL, order);
+                ulong wideValue = WordOrders.Decode64(wide[0], wide[1], wide[2], wide[3], order);
+                Check("64 位往返 " + WordOrders.Label(8, order), wideValue == 0x0123456789ABCDEFUL,
+                    string.Format("0x{0:X16}", wideValue));
+            }
+
+            Check("字序标签数量", WordOrders.GetLabels(4).Length == 4 && WordOrders.GetLabels(8).Length == 4,
+                WordOrders.Label(4, 0) + " / " + WordOrders.Label(8, 0));
+        }
+
+        private static void TestAsciiFrame()
+        {
+            WriteLine("");
+            WriteLine("— 3.2 ASCII 帧与 LRC —");
+            byte[] frame = ModbusMaster.BuildAsciiFrame(1, new byte[] { 0x03, 0x00, 0x00, 0x00, 0x0A });
+            string text = Encoding.ASCII.GetString(frame);
+            Check("ASCII 帧格式与 LRC", text == ":01030000000AF2\r\n", text.Replace("\r", "\\r").Replace("\n", "\\n"));
+
+            byte lrc = ModbusMaster.ComputeLrc(new byte[] { 0x01, 0x03, 0x00, 0x00, 0x00, 0x0A }, 0, 6);
+            Check("LRC 计算 0xF2", lrc == 0xF2, string.Format("0x{0:X2}", lrc));
+
+            byte[] readFrame = ModbusMaster.BuildAsciiFrame(0x11, new byte[] { 0x03, 0x00, 0x6B, 0x00, 0x03 });
+            Check("ASCII 站号 0x11", Encoding.ASCII.GetString(readFrame).StartsWith(":1103006B0003"),
+                Encoding.ASCII.GetString(readFrame));
+        }
+
+        private static void TestUdpRoundTrip()
+        {
+            WriteLine("");
+            WriteLine("— 4.1 UDP 链路往返（本地 UDP 从站） —");
+            int port = 15023;
+            UdpClient server = null;
+            try
+            {
+                server = new UdpClient(new IPEndPoint(IPAddress.Loopback, port));
+                server.Client.ReceiveTimeout = 2000;
+                UdpClient serverRef = server;
+                Thread responder = new Thread(delegate ()
+                {
+                    try
+                    {
+                        IPEndPoint remote = new IPEndPoint(IPAddress.Any, 0);
+                        byte[] request = serverRef.Receive(ref remote);
+                        if (request.Length < 12 || request[7] != 0x03) return;
+                        int quantity = (request[10] << 8) | request[11];
+                        int length = 3 + quantity * 2;
+                        byte[] response = new byte[6 + length];
+                        response[0] = request[0];
+                        response[1] = request[1];
+                        response[2] = 0;
+                        response[3] = 0;
+                        response[4] = (byte)(length >> 8);
+                        response[5] = (byte)length;
+                        response[6] = request[6];
+                        response[7] = 0x03;
+                        response[8] = (byte)(quantity * 2);
+                        for (int i = 0; i < quantity; i++)
+                        {
+                            response[9 + i * 2] = 0x00;
+                            response[10 + i * 2] = (byte)(0x11 + i);
+                        }
+                        serverRef.Send(response, response.Length, remote);
+                    }
+                    catch (Exception) { }
+                });
+                responder.IsBackground = true;
+                responder.Start();
+
+                using (ModbusMaster master = new ModbusMaster())
+                {
+                    master.ConnectUdp("127.0.0.1", port, 1000);
+                    ushort[] values = master.ReadHoldingRegisters(1, 0, 2);
+                    Check("UDP 读保持寄存器", values.Length == 2 && values[0] == 0x0011 && values[1] == 0x0012,
+                        string.Format("0x{0:X4},0x{1:X4}", values[0], values[1]));
+                    master.Close();
+                }
+            }
+            catch (Exception ex)
+            {
+                Check("UDP 链路往返", false, ex.GetType().Name + ": " + ex.Message);
+            }
+            finally
+            {
+                if (server != null) server.Close();
+            }
+        }
+
+        private static void TestTcpRoundTrip()
+        {
+            WriteLine("");
+            WriteLine("— 4. TCP 链路往返（内置模拟从站） —");
+            int port = 15021;
+            using (SimulatedSlave slave = new SimulatedSlave(port, 1))
+            using (ModbusMaster master = new ModbusMaster())
+            {
+                try
+                {
+                    slave.Start();
+                    Thread.Sleep(150);
+                    master.ConnectTcp("127.0.0.1", port, 1000);
+                    Check("建立 TCP 连接", master.IsOpen, master.EndpointDescription);
+
+                    int tx = 0;
+                    int rx = 0;
+                    master.FrameLogged += delegate (object sender, FrameEventArgs e)
+                    {
+                        if (e.Direction == "TX") tx++; else rx++;
+                    };
+
+                    master.WriteSingleRegister(1, 100, 0xBEEF);
+                    ushort[] read = master.ReadHoldingRegisters(1, 100, 2);
+                    Check("写单寄存器 + 读保持寄存器", read[0] == 0xBEEF && read.Length == 2,
+                        string.Format("0x{0:X4},0x{1:X4}", read[0], read[1]));
+
+                    master.WriteMultipleRegisters(1, 200, new ushort[] { 1, 2, 3 });
+                    read = master.ReadHoldingRegisters(1, 200, 3);
+                    Check("写多寄存器", read[0] == 1 && read[1] == 2 && read[2] == 3,
+                        string.Format("{0},{1},{2}", read[0], read[1], read[2]));
+
+                    master.WriteSingleCoil(1, 10, true);
+                    bool[] bits = master.ReadCoils(1, 10, 2);
+                    Check("写单线圈 + 读线圈", bits[0] && !bits[1],
+                        string.Format("{0},{1}", bits[0], bits[1]));
+
+                    master.WriteMultipleCoils(1, 20, new bool[] { true, false, true, true });
+                    bits = master.ReadCoils(1, 20, 4);
+                    Check("写多线圈", bits[0] && !bits[1] && bits[2] && bits[3],
+                        string.Format("{0},{1},{2},{3}", bits[0], bits[1], bits[2], bits[3]));
+
+                    ushort[] input = master.ReadInputRegisters(1, 0, 1);
+                    Check("读输入寄存器", input.Length == 1 && input[0] >= 100, input[0].ToString());
+
+                    byte[] rawRequest = ModbusMaster.WrapTcpFrame(
+                        new byte[] { 0x01, 0x03, 0x00, 0x00, 0x00, 0x02 }, 1);
+                    byte[] rawResponse = master.SendRaw(rawRequest, false, 1000);
+                    Check("原始报文：直接发送并接收响应",
+                        rawResponse != null && rawResponse.Length == 13 && rawResponse[7] == 0x03 && rawResponse[8] == 0x04,
+                        rawResponse == null ? "(空)" : ModbusFormat.Hex(rawResponse));
+
+                    Check("报文监听 TX/RX 均产生", tx >= 5 && rx >= 5, string.Format("TX {0} / RX {1}", tx, rx));
+                }
+                catch (Exception ex)
+                {
+                    Check("TCP 链路往返", false, ex.GetType().Name + ": " + ex.Message);
+                }
+                finally
+                {
+                    master.Close();
+                    slave.Dispose();
+                }
+            }
+        }
+
+        private static void TestSlaveException()
+        {
+            WriteLine("");
+            WriteLine("— 5. 从站异常响应 —");
+            int port = 15022;
+            using (SimulatedSlave slave = new SimulatedSlave(port, 1))
+            using (ModbusMaster master = new ModbusMaster())
+            {
+                try
+                {
+                    slave.Start();
+                    Thread.Sleep(150);
+                    master.ConnectTcp("127.0.0.1", port, 1000);
+                    bool caught = false;
+                    byte code = 0;
+                    try
+                    {
+                        master.ReadHoldingRegisters(1, 990, 30);
+                    }
+                    catch (ModbusSlaveException ex)
+                    {
+                        caught = true;
+                        code = ex.ExceptionCode;
+                        WriteLine("  捕获异常：" + ex.Message);
+                    }
+                    Check("越界地址返回异常码 02", caught && code == 0x02, "异常码 " + code);
+                }
+                catch (Exception ex)
+                {
+                    Check("从站异常响应", false, ex.GetType().Name + ": " + ex.Message);
+                }
+                finally
+                {
+                    master.Close();
+                    slave.Dispose();
+                }
+            }
+        }
+    }
+}
