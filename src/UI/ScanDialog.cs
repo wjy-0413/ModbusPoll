@@ -127,12 +127,13 @@ namespace ModbusPoll
             Controls.Add(_grid);
 
             FormClosing += OnFormClosing;
+            I18n.ApplyTo(this);
         }
 
         private void AddColumn(string header, int width)
         {
             DataGridViewTextBoxColumn column = new DataGridViewTextBoxColumn();
-            column.HeaderText = header;
+            column.HeaderText = I18n.T(header);
             column.Width = width;
             column.ReadOnly = true;
             column.SortMode = DataGridViewColumnSortMode.NotSortable;
@@ -166,7 +167,7 @@ namespace ModbusPoll
             BlockFunction function = SelectedFunction();
             if (!AddressCodec.TryParseAddress(_txtAddress.Text, function, out address, out error))
             {
-                MessageBox.Show(this, error, "地址无效", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(this, I18n.Dyn(error), I18n.T("地址无效"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
 
@@ -174,14 +175,14 @@ namespace ModbusPoll
             int end = (int)_numEnd.Value;
             if (end < start)
             {
-                MessageBox.Show(this, "结束站号不能小于起始站号。", "提示", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(this, I18n.T("结束站号不能小于起始站号。"), I18n.T("提示"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
 
             int quantity = (int)_numQuantity.Value;
             if ((long)address + quantity > 65536)
             {
-                MessageBox.Show(this, "起始地址 + 数量超出 65535。", "提示", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(this, I18n.T("起始地址 + 数量超出 65535。"), I18n.T("提示"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
 
@@ -196,7 +197,7 @@ namespace ModbusPoll
             _btnStart.Enabled = false;
             _btnStop.Enabled = true;
             _btnClose.Enabled = false;
-            _lblStatus.Text = string.Format("正在扫描 站 {0} ~ {1} …", start, end);
+            _lblStatus.Text = I18n.F("正在扫描 站 {0} ~ {1} …", start, end);
 
             _worker = new Thread(delegate () { Scan(start, end, function, address, quantity); });
             _worker.IsBackground = true;
@@ -287,7 +288,7 @@ namespace ModbusPoll
                         row.Cells[3].Style.ForeColor = online ? UiTheme.TextNormal : UiTheme.TextMuted;
                         if (_progress.Value < _progress.Maximum)
                             _progress.Value = Math.Min(scanned, _progress.Maximum);
-                        _lblStatus.Text = string.Format("已扫描 {0} 个站，在线 {1} 个 · 当前站 {2}",
+                        _lblStatus.Text = I18n.F("已扫描 {0} 个站，在线 {1} 个 · 当前站 {2}",
                             scanned, _onlineCount, current);
                         _grid.FirstDisplayedScrollingRowIndex = index;
                     });
@@ -309,14 +310,14 @@ namespace ModbusPoll
             _btnStart.Enabled = true;
             _btnStop.Enabled = false;
             _btnClose.Enabled = true;
-            _lblStatus.Text = string.Format("扫描结束：共扫描 {0} 个站，在线 {1} 个。", _scannedCount, _onlineCount);
+            _lblStatus.Text = I18n.F("扫描结束：共扫描 {0} 个站，在线 {1} 个。", _scannedCount, _onlineCount);
         }
 
         private void OnStopClick(object sender, EventArgs e)
         {
             _stopRequested = true;
             _btnStop.Enabled = false;
-            _lblStatus.Text = "正在停止…";
+            _lblStatus.Text = I18n.T("正在停止…");
         }
 
         private void Post(Action action)
