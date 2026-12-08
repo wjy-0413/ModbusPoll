@@ -44,7 +44,7 @@ namespace ModbusPoll
 
         private ToolStripStatusLabel _lblState;
 
-        public MainForm(bool demoMode, string configPath)
+        public MainForm(bool demoMode, string configPath, string language)
         {
             _demoMode = demoMode;
             _configPath = string.IsNullOrEmpty(configPath)
@@ -58,14 +58,32 @@ namespace ModbusPoll
             _logBuffer = new StringBuilder();
             _logLock = new object();
 
+            AppConfig config = null;
+            if (!_demoMode) config = AppConfig.Load(ConfigPath);
+            if (config == null)
+            {
+                config = new AppConfig();
+                config.TcpHost = "127.0.0.1";
+                config.TcpPort = _demoMode ? 15020 : 502;
+                config.TimeoutMs = 1000;
+            }
+            if (string.IsNullOrEmpty(language)) language = config.Language;
+            I18n.SetLanguage(language);
+
             BuildUi();
+            I18n.ApplyTo(this);
             _master.FrameLogged += OnFrameLogged;
 
-            if (!_demoMode) LoadConfiguration();
             if (_demoMode)
             {
-                Text = "Modbus Poll · 主站调试工具 · 演示模式";
+                _config = config;
+                Text = I18n.T("Modbus Poll · 主站调试工具 · 演示模式");
                 PrepareDemo();
+            }
+            else
+            {
+                _config = config;
+                ApplyConfig(config);
             }
 
             _uiTimer = new System.Windows.Forms.Timer();
@@ -175,7 +193,7 @@ namespace ModbusPoll
                 if (_blocks.Count > 0) return;
                 _blocks.Add(new PollBlock
                 {
-                    Name = "保持寄存器",
+                    Name = I18n.T("保持寄存器"),
                     UnitId = 1,
                     Function = BlockFunction.HoldingRegisters,
                     StartAddress = 0,
@@ -186,7 +204,7 @@ namespace ModbusPoll
                 });
                 _blocks.Add(new PollBlock
                 {
-                    Name = "输出线圈状态",
+                    Name = I18n.T("输出线圈状态"),
                     UnitId = 1,
                     Function = BlockFunction.Coils,
                     StartAddress = 0,
@@ -197,7 +215,7 @@ namespace ModbusPoll
                 });
                 _blocks.Add(new PollBlock
                 {
-                    Name = "输入寄存器",
+                    Name = I18n.T("输入寄存器"),
                     UnitId = 1,
                     Function = BlockFunction.InputRegisters,
                     StartAddress = 0,
@@ -208,7 +226,7 @@ namespace ModbusPoll
                 });
                 _blocks.Add(new PollBlock
                 {
-                    Name = "离散输入",
+                    Name = I18n.T("离散输入"),
                     UnitId = 1,
                     Function = BlockFunction.DiscreteInputs,
                     StartAddress = 0,
@@ -262,6 +280,7 @@ namespace ModbusPoll
                 config.StopBits = StopBitsText();
                 config.TimeoutMs = (int)_numTimeout.Value;
                 config.CloseOnError = true;
+                config.Language = I18n.Language;
                 lock (_blocksLock)
                 {
                     foreach (PollBlock block in _blocks)
@@ -500,18 +519,18 @@ namespace ModbusPoll
         private void UpdateConnectionUi(bool connected)
         {
             _btnConnect.Enabled = true;
-            _btnConnect.Text = connected ? "断开" : "连接";
+            _btnConnect.Text = I18n.T(connected ? "断开" : "连接");
             if (connected)
             {
-                _lblConnStatus.Text = "● 已连接";
+                _lblConnStatus.Text = I18n.T("● 已连接");
                 _lblConnStatus.ForeColor = UiTheme.Success;
-                if (_lblState != null) _lblState.Text = "已连接 · " + _master.EndpointDescription;
+                if (_lblState != null) _lblState.Text = I18n.T("已连接 · ") + _master.EndpointDescription;
             }
             else
             {
-                _lblConnStatus.Text = "● 未连接";
+                _lblConnStatus.Text = I18n.T("● 未连接");
                 _lblConnStatus.ForeColor = UiTheme.TextMuted;
-                if (_lblState != null) _lblState.Text = "未连接 · 就绪";
+                if (_lblState != null) _lblState.Text = I18n.T("未连接 · 就绪");
             }
         }
 
@@ -758,9 +777,9 @@ namespace ModbusPoll
                 _lblSelected.Text = "未选择轮询块";
                 return;
             }
-            _lblSelected.Text = string.Format("站 {0} · {1} · 起始 {2} · {3} 点 · {4} ms{5}",
-                block.UnitId, AddressCodec.ShortFunctionLabel(block.Function), block.AddressText,
-                block.Quantity, block.PeriodMs, block.Enabled ? "" : " · 已停用");
+            _lblSelected.Text = I18n.F("站 {0} · {1} · 起始 {2} · {3} 点 · {4} ms{5}",
+                block.UnitId, I18n.T(AddressCodec.ShortFunctionLabel(block.Function)), block.AddressText,
+                block.Quantity, block.PeriodMs, block.Enabled ? "" : I18n.T(" · 已停用"));
         }
 
         // ------------------------------------------------------------------ 刷新界面
@@ -784,7 +803,7 @@ namespace ModbusPoll
                         block.Enabled,
                         block.Name,
                         block.UnitId.ToString(),
-                        AddressCodec.ShortFunctionLabel(block.Function),
+                        I18n.T(AddressCodec.ShortFunctionLabel(block.Function)),
                         block.AddressText,
                         block.Quantity.ToString(),
                         block.PeriodMs.ToString());
@@ -800,8 +819,8 @@ namespace ModbusPoll
                     {
                         nameCell.Style.ForeColor = UiTheme.TextStrong;
                         nameCell.ToolTipText = block.LastPoll == DateTime.MinValue
-                            ? "尚未读取"
-                            : "最近刷新 " + block.LastPoll.ToString("HH:mm:ss.fff");
+                            ? I18n.T("尚未读取")
+                            : I18n.Dyn("最近刷新 ") + block.LastPoll.ToString("HH:mm:ss.fff");
                     }
                 }
 
@@ -1049,7 +1068,7 @@ namespace ModbusPoll
         private void AddValueColumn(string header, int width)
         {
             DataGridViewTextBoxColumn column = new DataGridViewTextBoxColumn();
-            column.HeaderText = header;
+            column.HeaderText = I18n.T(header);
             column.Width = (int)Math.Round(width * _uiScale);
             column.Tag = width;
             column.ReadOnly = true;
@@ -1107,9 +1126,9 @@ namespace ModbusPoll
             long error = Interlocked.Read(ref _errorCount);
             long total = success + error;
             string rate = total == 0 ? "--" : ((success * 100.0 / total).ToString("0.0") + "%");
-            _lblStats.Text = string.Format("请求 {0} · 错误 {1} · 成功率 {2}", total, error, rate);
+            _lblStats.Text = I18n.Dyn(string.Format("请求 {0} · 错误 {1} · 成功率 {2}", total, error, rate));
             if (_lblState != null && !_master.IsOpen && !_connecting)
-                _lblState.Text = _lastError == null ? "未连接 · 就绪" : "未连接 · " + Shorten(_lastError, 80);
+                _lblState.Text = _lastError == null ? I18n.T("未连接 · 就绪") : I18n.T("未连接 · ") + I18n.Dyn(Shorten(_lastError, 80));
 
             FlushLog();
         }
@@ -1340,10 +1359,10 @@ namespace ModbusPoll
                     if (!AddressCodec.TryParseRegisterValues(valueText, out values, out error) || values.Length != 1)
                     {
                         throw new ApplicationException(values != null && values.Length != 1
-                            ? "单寄存器写入只能填 1 个值" : error);
+                            ? I18n.T("单寄存器写入只能填 1 个值") : I18n.Dyn(error));
                     }
                     _master.WriteSingleRegister(unitId, address, values[0]);
-                    result = string.Format("已写入 站{0} 地址 {1} = {2}", unitId,
+                    result = I18n.F("已写入 站{0} 地址 {1} = {2}", unitId,
                         AddressCodec.ToDisplayAddress(function, address), values[0]);
                     break;
                 }
@@ -1351,9 +1370,9 @@ namespace ModbusPoll
                 {
                     ushort[] values;
                     if (!AddressCodec.TryParseRegisterValues(valueText, out values, out error))
-                        throw new ApplicationException(error);
+                        throw new ApplicationException(I18n.Dyn(error));
                     _master.WriteMultipleRegisters(unitId, address, values);
-                    result = string.Format("已写入 {0} 个寄存器（起始 {1}）", values.Length,
+                    result = I18n.F("已写入 {0} 个寄存器（起始 {1}）", values.Length,
                         AddressCodec.ToDisplayAddress(function, address));
                     break;
                 }
@@ -1362,9 +1381,9 @@ namespace ModbusPoll
                     bool[] bits;
                     if (!AddressCodec.TryParseBitValues(valueText, out bits, out error) || bits.Length != 1)
                         throw new ApplicationException(bits != null && bits.Length != 1
-                            ? "单线圈写入只能填 1 个值" : error);
+                            ? I18n.T("单线圈写入只能填 1 个值") : I18n.Dyn(error));
                     _master.WriteSingleCoil(unitId, address, bits[0]);
-                    result = string.Format("已写入 站{0} 线圈 {1} = {2}", unitId,
+                    result = I18n.F("已写入 站{0} 线圈 {1} = {2}", unitId,
                         AddressCodec.ToDisplayAddress(function, address), bits[0] ? 1 : 0);
                     break;
                 }
@@ -1372,9 +1391,9 @@ namespace ModbusPoll
                 {
                     bool[] bits;
                     if (!AddressCodec.TryParseBitValues(valueText, out bits, out error))
-                        throw new ApplicationException(error);
+                        throw new ApplicationException(I18n.Dyn(error));
                     _master.WriteMultipleCoils(unitId, address, bits);
-                    result = string.Format("已写入 {0} 个线圈（起始 {1}）", bits.Length,
+                    result = I18n.F("已写入 {0} 个线圈（起始 {1}）", bits.Length,
                         AddressCodec.ToDisplayAddress(function, address));
                     break;
                 }
@@ -1382,12 +1401,12 @@ namespace ModbusPoll
                 {
                     float floatValue;
                     if (!float.TryParse(valueText, NumberStyles.Float, CultureInfo.CurrentCulture, out floatValue))
-                        throw new ApplicationException("请输入有效的十进制小数，例如 3.14159");
+                        throw new ApplicationException(I18n.T("请输入有效的十进制小数，例如 3.14159"));
                     uint raw = BitConverter.ToUInt32(BitConverter.GetBytes(floatValue), 0);
                     int orderIndex = _cboFloatOrder == null ? 0 : Math.Max(0, _cboFloatOrder.SelectedIndex);
                     ushort[] pair = WordOrders.Encode32(raw, orderIndex);
                     _master.WriteMultipleRegisters(unitId, address, pair);
-                    result = string.Format("已按 {0} 写入浮点 {1}（{2}、{3}）",
+                    result = I18n.F("已按 {0} 写入浮点 {1}（{2}、{3}）",
                         WordOrders.Label(4, orderIndex), valueText,
                         "0x" + pair[0].ToString("X4"), "0x" + pair[1].ToString("X4"));
                     break;
@@ -1403,7 +1422,7 @@ namespace ModbusPoll
         {
             if (!_master.IsOpen)
             {
-                finished(false, "请先连接设备（F5）");
+                finished(false, I18n.T("请先连接设备（F5）"));
                 return;
             }
 
@@ -1414,7 +1433,7 @@ namespace ModbusPoll
             string error;
             if (!AddressCodec.TryParseAddress(request.AddressText, function, out address, out error))
             {
-                finished(false, error);
+                finished(false, I18n.Dyn(error));
                 return;
             }
 
@@ -1428,7 +1447,7 @@ namespace ModbusPoll
                     if (isCancelled())
                     {
                         int done = i;
-                        Post(delegate { finished(false, string.Format("已停止：完成 {0}/{1}", done, total)); });
+                        Post(delegate { finished(false, I18n.F("已停止：完成 {0}/{1}", done, total)); });
                         return;
                     }
 
@@ -1456,7 +1475,7 @@ namespace ModbusPoll
                     {
                         Post(delegate
                         {
-                            finished(false, string.Format("第 {0} 次失败：{1}", index, capturedMessage));
+                            finished(false, I18n.F("第 {0} 次失败：{1}", index, I18n.Dyn(capturedMessage)));
                         });
                         return;
                     }
@@ -1473,7 +1492,7 @@ namespace ModbusPoll
                     }
                 }
 
-                Post(delegate { finished(true, "全部发送完成"); });
+                Post(delegate { finished(true, I18n.T("全部发送完成")); });
             });
         }
 
@@ -1643,7 +1662,7 @@ namespace ModbusPoll
 
         private void SetStatus(string text)
         {
-            if (_lblState != null) _lblState.Text = text;
+            if (_lblState != null) _lblState.Text = I18n.Dyn(text);
         }
 
         private void SetLastError(string text)
@@ -1651,10 +1670,10 @@ namespace ModbusPoll
             _lastError = text;
             if (_lblLastError != null)
             {
-                _lblLastError.Text = Shorten(text, 46);
+                _lblLastError.Text = I18n.Dyn(Shorten(text, 46));
                 _lblLastError.ForeColor = UiTheme.Danger;
                 ToolTip tip = new ToolTip();
-                tip.SetToolTip(_lblLastError, text ?? "");
+                tip.SetToolTip(_lblLastError, I18n.Dyn(text ?? ""));
             }
         }
 
@@ -1693,6 +1712,31 @@ namespace ModbusPoll
             catch (Exception ex)
             {
                 SetLastError("打开新窗口失败：" + ex.Message);
+            }
+        }
+
+        private void OnLanguageChanged(object sender, EventArgs e)
+        {
+            string language = _cboLanguage.SelectedIndex == 1 ? I18n.English : I18n.Chinese;
+            if (string.Equals(language, I18n.Language, StringComparison.OrdinalIgnoreCase)) return;
+            try
+            {
+                I18n.SetLanguage(language);
+                SaveConfiguration();
+
+                StringBuilder arguments = new StringBuilder();
+                arguments.Append("--lang ").Append(language);
+                if (_demoMode) arguments.Append(" --demo");
+                else if (!string.Equals(_configPath,
+                    Path.Combine(BaseDirectory, "config.xml"), StringComparison.OrdinalIgnoreCase))
+                    arguments.Append(" --config \"").Append(_configPath).Append('"');
+
+                Process.Start(Application.ExecutablePath, arguments.ToString());
+                Close();
+            }
+            catch (Exception ex)
+            {
+                SetLastError("切换语言失败：" + ex.Message);
             }
         }
 
@@ -1837,35 +1881,73 @@ namespace ModbusPoll
 
         private void OnHelpClick(object sender, EventArgs e)
         {
-            string message =
-                "快捷键\r\n" +
-                "  F5  连接 / 断开\r\n" +
-                "  Ctrl+N  添加轮询块\r\n" +
-                "  F2  编辑当前轮询块\r\n" +
-                "  F4  快捷写入\r\n" +
-                "  Delete  删除当前轮询块\r\n\r\n" +
-                "快捷写入\r\n" +
-                "  顶部「快捷写入」按钮、数值表右键「写入该地址…」或 F4 打开；\r\n" +
-                "  可填站号、类型、地址、数值，支持重复发送与随时停止。\r\n\r\n" +
-                "数值视图\r\n" +
-                "  数据宽度 16/32/64 位可切换；32/64 位时用「字序」选择 ABCD/CDAB/BADC/DCBA\r\n" +
-                "  （64 位为 ABCDEFGH/GHEFCDAB/BADCFEHG/HGFEDCBA）。\r\n\r\n" +
-                "原始报文\r\n" +
-                "  输入「站号 + PDU」的十六进制报文；TCP/UDP 自动封装 MBAP，RTU 自动追加 CRC16，\r\n" +
-                "  ASCII 自动封装 LRC 帧。响应按字节显示，ASCII 会先还原为二进制再显示。\r\n\r\n" +
-                "通信方式\r\n" +
-                "  Modbus TCP / RTU / ASCII / UDP；ASCII 与 RTU 共用串口参数。\r\n\r\n" +
-                "多窗口\r\n" +
-                "  顶部「新建窗口」可同时开多个实例，每个实例使用独立配置文件。\r\n\r\n" +
-                "地址写法\r\n" +
-                "  40001 = 保持寄存器 0；30001 = 输入寄存器 0\r\n" +
-                "  00001 = 线圈 0；10001 = 离散输入 0\r\n" +
-                "  0x10 或 &16 表示 0 基偏移 16\r\n\r\n" +
-                "演示模式\r\n" +
-                "  启动参数 --demo 时内置模拟从站（127.0.0.1:15020），无需真实设备即可体验。\r\n\r\n" +
-                "命令行\r\n" +
-                "  ModbusPoll.exe --selftest  运行协议自检，输出 selftest.log";
-            MessageBox.Show(this, message, "使用说明", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            string message;
+            string title;
+            if (I18n.IsEnglish)
+            {
+                message =
+                    "Shortcuts\r\n" +
+                    "  F5  Connect / Disconnect\r\n" +
+                    "  Ctrl+N  Add poll block\r\n" +
+                    "  F2  Edit current block\r\n" +
+                    "  F4  Quick write\r\n" +
+                    "  Delete  Delete current block\r\n\r\n" +
+                    "Quick Write\r\n" +
+                    "  Open it from the Quick Write button, the values grid context menu, or F4;\r\n" +
+                    "  fill unit, type, address and value; repeat sends and stop are supported.\r\n\r\n" +
+                    "Values view\r\n" +
+                    "  Data width 16/32/64 bits; for 32/64 bits pick word order ABCD/CDAB/BADC/DCBA\r\n" +
+                    "  (64-bit: ABCDEFGH/GHEFCDAB/BADCFEHG/HGFEDCBA).\r\n\r\n" +
+                    "Raw frame\r\n" +
+                    "  Enter hex 'unit + PDU'; TCP/UDP wraps MBAP, RTU appends CRC16,\r\n" +
+                    "  ASCII wraps an LRC frame. Responses are shown as raw bytes (ASCII decoded first).\r\n\r\n" +
+                    "Transport\r\n" +
+                    "  Modbus TCP / RTU / ASCII / UDP; ASCII and RTU share serial settings.\r\n\r\n" +
+                    "Multiple windows\r\n" +
+                    "  New Window opens another instance, each with its own config file.\r\n\r\n" +
+                    "Addressing\r\n" +
+                    "  40001 = holding register 0; 30001 = input register 0\r\n" +
+                    "  00001 = coil 0; 10001 = discrete input 0\r\n" +
+                    "  0x10 or &16 means zero-based offset 16\r\n\r\n" +
+                    "Demo mode\r\n" +
+                    "  --demo starts a built-in simulated slave (127.0.0.1:15020).\r\n\r\n" +
+                    "Command line\r\n" +
+                    "  ModbusPoll.exe --selftest  run protocol self-test, writes selftest.log";
+                title = "Help";
+            }
+            else
+            {
+                message =
+                    "快捷键\r\n" +
+                    "  F5  连接 / 断开\r\n" +
+                    "  Ctrl+N  添加轮询块\r\n" +
+                    "  F2  编辑当前轮询块\r\n" +
+                    "  F4  快捷写入\r\n" +
+                    "  Delete  删除当前轮询块\r\n\r\n" +
+                    "快捷写入\r\n" +
+                    "  顶部「快捷写入」按钮、数值表右键「写入该地址…」或 F4 打开；\r\n" +
+                    "  可填站号、类型、地址、数值，支持重复发送与随时停止。\r\n\r\n" +
+                    "数值视图\r\n" +
+                    "  数据宽度 16/32/64 位可切换；32/64 位时用「字序」选择 ABCD/CDAB/BADC/DCBA\r\n" +
+                    "  （64 位为 ABCDEFGH/GHEFCDAB/BADCFEHG/HGFEDCBA）。\r\n\r\n" +
+                    "原始报文\r\n" +
+                    "  输入「站号 + PDU」的十六进制报文；TCP/UDP 自动封装 MBAP，RTU 自动追加 CRC16，\r\n" +
+                    "  ASCII 自动封装 LRC 帧。响应按字节显示，ASCII 会先还原为二进制再显示。\r\n\r\n" +
+                    "通信方式\r\n" +
+                    "  Modbus TCP / RTU / ASCII / UDP；ASCII 与 RTU 共用串口参数。\r\n\r\n" +
+                    "多窗口\r\n" +
+                    "  顶部「新建窗口」可同时开多个实例，每个实例使用独立配置文件。\r\n\r\n" +
+                    "地址写法\r\n" +
+                    "  40001 = 保持寄存器 0；30001 = 输入寄存器 0\r\n" +
+                    "  00001 = 线圈 0；10001 = 离散输入 0\r\n" +
+                    "  0x10 或 &16 表示 0 基偏移 16\r\n\r\n" +
+                    "演示模式\r\n" +
+                    "  启动参数 --demo 时内置模拟从站（127.0.0.1:15020），无需真实设备即可体验。\r\n\r\n" +
+                    "命令行\r\n" +
+                    "  ModbusPoll.exe --selftest  运行协议自检，输出 selftest.log";
+                title = "使用说明";
+            }
+            MessageBox.Show(this, message, title, MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 
         private void OnFormKeyDown(object sender, KeyEventArgs e)
