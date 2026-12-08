@@ -1,6 +1,7 @@
 param(
     [string]$OutFile = "docs\demo.png",
-    [int]$WaitSeconds = 5
+    [int]$WaitSeconds = 5,
+    [string]$ExtraArgs = "--demo"
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
@@ -58,7 +59,7 @@ $target = Join-Path $root $OutFile
 $dir = Split-Path -Parent $target
 if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir | Out-Null }
 
-$proc = Start-Process -FilePath $exe -ArgumentList '--demo' -PassThru
+$proc = Start-Process -FilePath $exe -ArgumentList $ExtraArgs -PassThru
 try {
     $deadline = (Get-Date).AddSeconds(20)
     while ((Get-Date) -lt $deadline) {
