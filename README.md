@@ -2,6 +2,8 @@
 
 一个开箱即用的 Modbus 主站（Master）调试工具，单文件 `ModbusPoll.exe`，免安装、免运行库下载（使用 Windows 自带的 .NET Framework 4.x），双击即可运行。
 
+> 最新版下载：<https://github.com/wjy-0413/ModbusPoll/releases/latest>
+
 > 当前版本 **1.1.0**：新增中英文界面切换。
 
 ![界面预览](docs/demo.png)
