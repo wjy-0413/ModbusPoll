@@ -95,6 +95,7 @@ namespace ModbusPoll
         public string StopBits { get; set; }
         public int TimeoutMs { get; set; }
         public bool CloseOnError { get; set; }
+        public string Language { get; set; }
         public List<PollBlock> Blocks { get; set; }
 
         public AppConfig()
@@ -109,6 +110,7 @@ namespace ModbusPoll
             StopBits = "One";
             TimeoutMs = 1000;
             CloseOnError = true;
+            Language = "zh";
             Blocks = new List<PollBlock>();
         }
 
