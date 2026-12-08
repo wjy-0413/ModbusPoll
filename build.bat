@@ -24,7 +24,7 @@ echo [INFO] compiling ...
   /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Xml.dll ^
   src\Program.cs src\SelfTest.cs ^
   src\Modbus\ModbusMaster.cs src\Modbus\SimulatedSlave.cs ^
-  src\Model\Config.cs src\Model\AddressCodec.cs src\Model\WordOrders.cs ^
+  src\Model\Config.cs src\Model\AddressCodec.cs src\Model\WordOrders.cs src\Model\I18n.cs ^
   src\UI\UiTheme.cs src\UI\MainForm.cs src\UI\MainForm.Build.cs src\UI\BlockDialog.cs src\UI\ScanDialog.cs ^
   src\UI\QuickWriteDialog.cs
 
