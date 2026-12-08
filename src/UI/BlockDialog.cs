@@ -97,6 +97,7 @@ namespace ModbusPoll
 
             _cboFunction.SelectedIndexChanged += OnFunctionChanged;
             UpdateAddressHint();
+            I18n.ApplyTo(this);
             _txtAddress.Select();
         }
 
@@ -122,8 +123,8 @@ namespace ModbusPoll
         private void UpdateAddressHint()
         {
             BlockFunction function = SelectedFunction();
-            _lblAddressHint.Text = "例：" + AddressCodec.ToDisplayAddress(function, 0) +
-                "，也可填 0x10 或 &16（0 基偏移）";
+            _lblAddressHint.Text = I18n.T("例：") + AddressCodec.ToDisplayAddress(function, 0) +
+                I18n.T("，也可填 0x10 或 &16（0 基偏移）");
         }
 
         private BlockFunction SelectedFunction()
@@ -136,14 +137,14 @@ namespace ModbusPoll
         private void OnOk(object sender, EventArgs e)
         {
             string name = _txtName.Text.Trim();
-            if (name.Length == 0) name = "轮询块";
+            if (name.Length == 0) name = I18n.T("轮询块");
 
             BlockFunction function = SelectedFunction();
             ushort address;
             string error;
             if (!AddressCodec.TryParseAddress(_txtAddress.Text, function, out address, out error))
             {
-                _lblError.Text = error;
+                _lblError.Text = I18n.Dyn(error);
                 _txtAddress.Focus();
                 _txtAddress.SelectAll();
                 return;
@@ -152,7 +153,7 @@ namespace ModbusPoll
             int quantity = (int)_numQuantity.Value;
             if ((long)address + quantity > 65536)
             {
-                _lblError.Text = "起始地址 + 数量超出 65535 上限";
+                _lblError.Text = I18n.T("起始地址 + 数量超出 65535 上限");
                 return;
             }
 
