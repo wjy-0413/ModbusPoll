@@ -4,7 +4,7 @@
 
 > 最新版下载：<https://github.com/wjy-0413/ModbusPoll/releases/latest>
 
-> 当前版本 **1.1.0**：新增中英文界面切换。
+> 当前版本 **1.1.1**：新增中英文界面切换；修复英文界面「字序」标签与下拉框重叠、提示被截断的问题。
 
 ![界面预览](docs/demo.png)
 ![English UI](docs/demo-en.png)
