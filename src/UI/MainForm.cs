@@ -867,9 +867,9 @@ namespace ModbusPoll
             }
             if (_lblViewHint != null)
             {
-                _lblViewHint.Text = widthBytes <= 2
+                _lblViewHint.Text = I18n.T(widthBytes <= 2
                     ? "16 位视图下字序不影响整数显示"
-                    : "切换字序只影响 32/64 位解读";
+                    : "切换字序只影响 32/64 位解读");
             }
             RefreshValues();
         }
