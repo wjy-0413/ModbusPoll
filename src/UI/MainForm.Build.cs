@@ -436,10 +436,19 @@ namespace ModbusPoll
 
         private void BuildBlockColumns()
         {
+            bool en = I18n.IsEnglish;
+            int enabledWidth = en ? 36 : 40;
+            int nameMinWidth = en ? 80 : 88;
+            int unitWidth = en ? 44 : 42;
+            int functionWidth = en ? 92 : 100;
+            int addressWidth = en ? 50 : 52;
+            int quantityWidth = 42;
+            int periodWidth = 56;
+
             DataGridViewCheckBoxColumn enabled = new DataGridViewCheckBoxColumn();
             enabled.HeaderText = "轮询";
-            enabled.Width = 36;
-            enabled.Tag = 36;
+            enabled.Width = enabledWidth;
+            enabled.Tag = enabledWidth;
             enabled.ReadOnly = false;
             enabled.SortMode = DataGridViewColumnSortMode.NotSortable;
             _gridBlocks.Columns.Add(enabled);
@@ -447,48 +456,48 @@ namespace ModbusPoll
             DataGridViewTextBoxColumn name = new DataGridViewTextBoxColumn();
             name.HeaderText = "名称";
             name.AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
-            name.MinimumWidth = 80;
-            name.Tag = 80;
+            name.MinimumWidth = nameMinWidth;
+            name.Tag = nameMinWidth;
             name.ReadOnly = true;
             name.SortMode = DataGridViewColumnSortMode.NotSortable;
             _gridBlocks.Columns.Add(name);
 
             DataGridViewTextBoxColumn unit = new DataGridViewTextBoxColumn();
             unit.HeaderText = "站号";
-            unit.Width = 44;
-            unit.Tag = 44;
+            unit.Width = unitWidth;
+            unit.Tag = unitWidth;
             unit.ReadOnly = true;
             unit.SortMode = DataGridViewColumnSortMode.NotSortable;
             _gridBlocks.Columns.Add(unit);
 
             DataGridViewTextBoxColumn function = new DataGridViewTextBoxColumn();
             function.HeaderText = "功能码";
-            function.Width = 92;
-            function.Tag = 92;
+            function.Width = functionWidth;
+            function.Tag = functionWidth;
             function.ReadOnly = true;
             function.SortMode = DataGridViewColumnSortMode.NotSortable;
             _gridBlocks.Columns.Add(function);
 
             DataGridViewTextBoxColumn address = new DataGridViewTextBoxColumn();
             address.HeaderText = "地址";
-            address.Width = 50;
-            address.Tag = 50;
+            address.Width = addressWidth;
+            address.Tag = addressWidth;
             address.ReadOnly = true;
             address.SortMode = DataGridViewColumnSortMode.NotSortable;
             _gridBlocks.Columns.Add(address);
 
             DataGridViewTextBoxColumn quantity = new DataGridViewTextBoxColumn();
             quantity.HeaderText = "数量";
-            quantity.Width = 42;
-            quantity.Tag = 42;
+            quantity.Width = quantityWidth;
+            quantity.Tag = quantityWidth;
             quantity.ReadOnly = true;
             quantity.SortMode = DataGridViewColumnSortMode.NotSortable;
             _gridBlocks.Columns.Add(quantity);
 
             DataGridViewTextBoxColumn period = new DataGridViewTextBoxColumn();
             period.HeaderText = "周期";
-            period.Width = 56;
-            period.Tag = 56;
+            period.Width = periodWidth;
+            period.Tag = periodWidth;
             period.ReadOnly = true;
             period.SortMode = DataGridViewColumnSortMode.NotSortable;
             _gridBlocks.Columns.Add(period);
@@ -613,6 +622,19 @@ namespace ModbusPoll
             _lblViewHint = UiTheme.MakeLabel("16 位视图下字序不影响整数显示", UiTheme.FontSmall, UiTheme.TextFaint);
             _lblViewHint.Location = new Point(460, 9);
             toolbar.Controls.Add(_lblViewHint);
+
+            // 语言不同标签宽度不同；缩放在窗口显示后才完成，因此在显示/尺寸变化时按实际宽度重排
+            EventHandler relayout = delegate
+            {
+                int x = viewCaption.Right + 8;
+                _cboViewMode.Left = x;
+                x = _cboViewMode.Right + 18;
+                orderCaption.Left = x;
+                _cboFloatOrder.Left = orderCaption.Right + 6;
+                _lblViewHint.Left = _cboFloatOrder.Right + 12;
+            };
+            toolbar.Resize += relayout;
+            Shown += delegate { relayout(toolbar, EventArgs.Empty); };
 
             _gridValues = new DataGridView();
             _gridValues.Dock = DockStyle.Fill;
