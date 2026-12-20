@@ -206,6 +206,8 @@ namespace ModbusPoll
             // 动态短语：用于状态栏、日志、错误消息等拼接文本
             Add("已断开连接", "Disconnected");
             Add("通信中断，连接已关闭", "Communication lost; connection closed");
+            Add("连接已断开，等待自动重连", "Connection lost; waiting to reconnect");
+            Add("原始报文接收失败：", "Raw receive failed: ");
             Add("已连接 · ", "Connected · ");
                 Add("未连接 · 就绪", "Disconnected · Ready");
                 Add("未连接 · ", "Disconnected · ");

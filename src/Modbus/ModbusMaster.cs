@@ -139,13 +139,18 @@ namespace ModbusPoll
         private ushort _transactionId;
         private int _timeoutMs = 1000;
         private bool _open;
-        private bool _closeOnError = true;
+        private bool _closeOnError = false;
+        private bool _needsReconnect;
+        private DateTime _nextReconnectTime = DateTime.MinValue;
+        private bool _lastTransportResetNeeded;
 
         private string _host = "";
         private int _port = 502;
         private string _serialPortName = "";
         private int _baudRate;
         private int _dataBits;
+        private Parity _parity = Parity.None;
+        private StopBits _stopBits = StopBits.One;
         private string _parityText = "";
         private string _stopBitsText = "";
 
@@ -220,42 +225,55 @@ namespace ModbusPoll
             lock (_sync)
             {
                 CloseInternal();
-                TcpClient client = new TcpClient();
-                client.NoDelay = true;
+                OpenTcpInternal(host, port, timeoutMs);
+                _open = true;
+            }
+        }
+
+        private void OpenTcpInternal(string host, int port, int timeoutMs)
+        {
+            TcpClient client = new TcpClient();
+            client.NoDelay = true;
+            try
+            {
+                IAsyncResult ar = client.BeginConnect(host, port, null, null);
+                WaitHandle waitHandle = ar.AsyncWaitHandle;
                 try
                 {
-                    IAsyncResult ar = client.BeginConnect(host, port, null, null);
-                    if (!ar.AsyncWaitHandle.WaitOne(timeoutMs, false))
+                    if (!waitHandle.WaitOne(timeoutMs, false))
                     {
                         client.Close();
                         throw new ModbusCommException(string.Format("连接 {0}:{1} 超时（{2} ms）", host, port, timeoutMs));
                     }
                     client.EndConnect(ar);
-                    client.ReceiveTimeout = timeoutMs;
-                    client.SendTimeout = timeoutMs;
-                    NetworkStream stream = client.GetStream();
-                    stream.ReadTimeout = timeoutMs;
-                    stream.WriteTimeout = timeoutMs;
+                }
+                finally
+                {
+                    try { waitHandle.Close(); } catch (Exception) { }
+                }
+                client.ReceiveTimeout = timeoutMs;
+                client.SendTimeout = timeoutMs;
+                NetworkStream stream = client.GetStream();
+                stream.ReadTimeout = timeoutMs;
+                stream.WriteTimeout = timeoutMs;
 
-                    _tcpClient = client;
-                    _stream = stream;
-                    _mode = TransportMode.Tcp;
-                    _timeoutMs = timeoutMs;
-                    _host = host;
-                    _port = port;
-                    _transactionId = 0;
-                    _open = true;
-                }
-                catch (ModbusCommException)
-                {
-                    try { client.Close(); } catch (Exception) { }
-                    throw;
-                }
-                catch (Exception ex)
-                {
-                    try { client.Close(); } catch (Exception) { }
-                    throw new ModbusCommException("TCP 连接失败：" + ex.Message, ex);
-                }
+                _tcpClient = client;
+                _stream = stream;
+                _mode = TransportMode.Tcp;
+                _timeoutMs = timeoutMs;
+                _host = host;
+                _port = port;
+                _transactionId = 0;
+            }
+            catch (ModbusCommException)
+            {
+                try { client.Close(); } catch (Exception) { }
+                throw;
+            }
+            catch (Exception ex)
+            {
+                try { client.Close(); } catch (Exception) { }
+                throw new ModbusCommException("TCP 连接失败：" + ex.Message, ex);
             }
         }
 
@@ -279,38 +297,46 @@ namespace ModbusPoll
             lock (_sync)
             {
                 CloseInternal();
-                SerialPort port = new SerialPort(portName.Trim(), baudRate, parity, dataBits, stopBits);
-                port.Handshake = Handshake.None;
-                port.ReadTimeout = timeoutMs;
-                port.WriteTimeout = timeoutMs;
-                port.ReadBufferSize = 4096;
-                try
-                {
-                    port.Open();
-                    port.DiscardInBuffer();
-                    port.DiscardOutBuffer();
-                }
-                catch (UnauthorizedAccessException ex)
-                {
-                    try { port.Dispose(); } catch (Exception) { }
-                    throw new ModbusCommException("串口 " + portName + " 被占用或无权限：" + ex.Message, ex);
-                }
-                catch (Exception ex)
-                {
-                    try { port.Dispose(); } catch (Exception) { }
-                    throw new ModbusCommException("打开串口失败：" + ex.Message, ex);
-                }
-
-                _serial = port;
-                _mode = mode;
-                _timeoutMs = timeoutMs;
-                _serialPortName = portName.Trim();
-                _baudRate = baudRate;
-                _dataBits = dataBits;
-                _parityText = parity.ToString();
-                _stopBitsText = stopBits.ToString();
+                OpenSerialInternal(portName, baudRate, parity, dataBits, stopBits, timeoutMs, mode);
                 _open = true;
             }
+        }
+
+        private void OpenSerialInternal(string portName, int baudRate, Parity parity, int dataBits, StopBits stopBits,
+            int timeoutMs, TransportMode mode)
+        {
+            SerialPort port = new SerialPort(portName.Trim(), baudRate, parity, dataBits, stopBits);
+            port.Handshake = Handshake.None;
+            port.ReadTimeout = timeoutMs;
+            port.WriteTimeout = timeoutMs;
+            port.ReadBufferSize = 4096;
+            try
+            {
+                port.Open();
+                port.DiscardInBuffer();
+                port.DiscardOutBuffer();
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                try { port.Dispose(); } catch (Exception) { }
+                throw new ModbusCommException("串口 " + portName + " 被占用或无权限：" + ex.Message, ex);
+            }
+            catch (Exception ex)
+            {
+                try { port.Dispose(); } catch (Exception) { }
+                throw new ModbusCommException("打开串口失败：" + ex.Message, ex);
+            }
+
+            _serial = port;
+            _mode = mode;
+            _timeoutMs = timeoutMs;
+            _serialPortName = portName.Trim();
+            _baudRate = baudRate;
+            _dataBits = dataBits;
+            _parity = parity;
+            _stopBits = stopBits;
+            _parityText = parity.ToString();
+            _stopBitsText = stopBits.ToString();
         }
 
         public void ConnectUdp(string host, int port, int timeoutMs)
@@ -324,55 +350,60 @@ namespace ModbusPoll
             lock (_sync)
             {
                 CloseInternal();
-                IPAddress address;
-                if (!IPAddress.TryParse(host, out address))
-                {
-                    try
-                    {
-                        IPAddress[] addresses = Dns.GetHostAddresses(host);
-                        address = null;
-                        foreach (IPAddress candidate in addresses)
-                        {
-                            if (candidate.AddressFamily == AddressFamily.InterNetwork)
-                            {
-                                address = candidate;
-                                break;
-                            }
-                        }
-                        if (address == null)
-                            throw new ModbusCommException("无法解析主机名：" + host);
-                    }
-                    catch (ModbusCommException)
-                    {
-                        throw;
-                    }
-                    catch (Exception ex)
-                    {
-                        throw new ModbusCommException("无法解析主机名：" + host + "（" + ex.Message + "）", ex);
-                    }
-                }
+                OpenUdpInternal(host, port, timeoutMs);
+                _open = true;
+            }
+        }
 
-                UdpClient client = new UdpClient();
+        private void OpenUdpInternal(string host, int port, int timeoutMs)
+        {
+            IPAddress address;
+            if (!IPAddress.TryParse(host, out address))
+            {
                 try
                 {
-                    client.Client.ReceiveTimeout = timeoutMs;
-                    client.Client.SendTimeout = timeoutMs;
-                    client.Connect(new IPEndPoint(address, port));
+                    IPAddress[] addresses = Dns.GetHostAddresses(host);
+                    address = null;
+                    foreach (IPAddress candidate in addresses)
+                    {
+                        if (candidate.AddressFamily == AddressFamily.InterNetwork)
+                        {
+                            address = candidate;
+                            break;
+                        }
+                    }
+                    if (address == null)
+                        throw new ModbusCommException("无法解析主机名：" + host);
+                }
+                catch (ModbusCommException)
+                {
+                    throw;
                 }
                 catch (Exception ex)
                 {
-                    try { client.Close(); } catch (Exception) { }
-                    throw new ModbusCommException("UDP 连接失败：" + ex.Message, ex);
+                    throw new ModbusCommException("无法解析主机名：" + host + "（" + ex.Message + "）", ex);
                 }
-
-                _udp = client;
-                _mode = TransportMode.Udp;
-                _timeoutMs = timeoutMs;
-                _host = host;
-                _port = port;
-                _transactionId = 0;
-                _open = true;
             }
+
+            UdpClient client = new UdpClient();
+            try
+            {
+                client.Client.ReceiveTimeout = timeoutMs;
+                client.Client.SendTimeout = timeoutMs;
+                client.Connect(new IPEndPoint(address, port));
+            }
+            catch (Exception ex)
+            {
+                try { client.Close(); } catch (Exception) { }
+                throw new ModbusCommException("UDP 连接失败：" + ex.Message, ex);
+            }
+
+            _udp = client;
+            _mode = TransportMode.Udp;
+            _timeoutMs = timeoutMs;
+            _host = host;
+            _port = port;
+            _transactionId = 0;
         }
 
         public void Close()
@@ -386,6 +417,13 @@ namespace ModbusPoll
         private void CloseInternal()
         {
             _open = false;
+            _needsReconnect = false;
+            _nextReconnectTime = DateTime.MinValue;
+            CloseTransportInternal();
+        }
+
+        private void CloseTransportInternal()
+        {
             if (_stream != null)
             {
                 try { _stream.Dispose(); } catch (Exception) { }
@@ -409,6 +447,39 @@ namespace ModbusPoll
             }
         }
 
+        private void EnsureTransportConnected()
+        {
+            bool handleMissing =
+                (_mode == TransportMode.Tcp && (_tcpClient == null || _stream == null)) ||
+                (_mode == TransportMode.Udp && _udp == null) ||
+                ((_mode == TransportMode.Rtu || _mode == TransportMode.Ascii) && (_serial == null || !_serial.IsOpen));
+
+            if (!_needsReconnect && !handleMissing) return;
+
+            if (DateTime.UtcNow < _nextReconnectTime)
+                throw new ModbusCommException("连接已断开，等待自动重连");
+
+            CloseTransportInternal();
+            try
+            {
+                if (_mode == TransportMode.Tcp)
+                    OpenTcpInternal(_host, _port, _timeoutMs);
+                else if (_mode == TransportMode.Udp)
+                    OpenUdpInternal(_host, _port, _timeoutMs);
+                else
+                    OpenSerialInternal(_serialPortName, _baudRate, _parity, _dataBits, _stopBits, _timeoutMs, _mode);
+
+                _needsReconnect = false;
+                _nextReconnectTime = DateTime.MinValue;
+            }
+            catch (Exception)
+            {
+                _needsReconnect = true;
+                _nextReconnectTime = DateTime.UtcNow.AddMilliseconds(1000);
+                throw;
+            }
+        }
+
         /// <summary>发送一个 PDU 并返回响应 PDU（包含功能码）。</summary>
         public byte[] Execute(byte unitId, byte[] pdu, string description)
         {
@@ -418,6 +489,8 @@ namespace ModbusPoll
             lock (_sync)
             {
                 if (!_open) throw new ModbusCommException("尚未连接设备");
+                _lastTransportResetNeeded = false;
+                EnsureTransportConnected();
 
                 byte[] request;
                 ushort tid = 0;
@@ -453,7 +526,7 @@ namespace ModbusPoll
                 }
                 catch (Exception ex)
                 {
-                    HandleTransportFailure();
+                    HandleTransportFailure(IsSendFailureFatal(ex));
                     throw new ModbusCommException("发送失败：" + ex.Message, ex);
                 }
 
@@ -469,12 +542,13 @@ namespace ModbusPoll
                 }
                 catch (ModbusCommException)
                 {
-                    HandleTransportFailure();
+                    HandleTransportFailure(_lastTransportResetNeeded);
                     throw;
                 }
                 catch (Exception ex)
                 {
-                    HandleTransportFailure();
+                    bool reset = _lastTransportResetNeeded || (!IsTimeoutException(ex) && _mode != TransportMode.Udp);
+                    HandleTransportFailure(reset);
                     throw new ModbusCommException("接收失败：" + ex.Message, ex);
                 }
 
@@ -499,34 +573,74 @@ namespace ModbusPoll
             }
         }
 
-        private void HandleTransportFailure()
+        private static bool IsTimeoutException(Exception ex)
+        {
+            while (ex != null)
+            {
+                if (ex is TimeoutException) return true;
+                SocketException socketEx = ex as SocketException;
+                if (socketEx != null && socketEx.SocketErrorCode == SocketError.TimedOut) return true;
+                ex = ex.InnerException;
+            }
+            return false;
+        }
+
+        private bool IsSendFailureFatal(Exception ex)
+        {
+            if (_mode == TransportMode.Tcp) return true;
+            if (_mode == TransportMode.Udp) return ex is ObjectDisposedException || ex is InvalidOperationException;
+            return !IsTimeoutException(ex);
+        }
+
+        private void HandleTransportFailure(bool resetTransport)
         {
             if (_closeOnError)
             {
                 CloseInternal();
                 return;
             }
+
+            if (resetTransport)
+            {
+                CloseTransportInternal();
+                _needsReconnect = true;
+                _nextReconnectTime = DateTime.MinValue;
+                return;
+            }
+
             try
             {
-                if (_serial != null) _serial.DiscardInBuffer();
+                if (_serial != null && _serial.IsOpen) _serial.DiscardInBuffer();
             }
             catch (Exception) { }
 
             if (_stream != null)
             {
+                int oldTimeout = _stream.ReadTimeout;
                 try
                 {
-                    int oldTimeout = _stream.ReadTimeout;
                     _stream.ReadTimeout = 60;
                     byte[] scratch = new byte[512];
                     while (_stream.DataAvailable)
                     {
                         int read = _stream.Read(scratch, 0, scratch.Length);
-                        if (read <= 0) break;
+                        if (read <= 0)
+                        {
+                            CloseTransportInternal();
+                            _needsReconnect = true;
+                            _nextReconnectTime = DateTime.MinValue;
+                            break;
+                        }
                     }
-                    _stream.ReadTimeout = oldTimeout;
                 }
                 catch (Exception) { }
+                finally
+                {
+                    if (_stream != null)
+                    {
+                        try { _stream.ReadTimeout = oldTimeout; } catch (Exception) { }
+                    }
+                }
             }
         }
 
@@ -659,16 +773,22 @@ namespace ModbusPoll
         {
             for (int attempt = 0; attempt < 8; attempt++)
             {
-                byte[] header = ReadStreamExact(7);
+                byte[] header = ReadStreamExact(7, true);
                 int protocolId = (header[2] << 8) | header[3];
                 int length = (header[4] << 8) | header[5];
 
                 if (protocolId != 0)
+                {
+                    _lastTransportResetNeeded = true;
                     throw new ModbusCommException(string.Format("MBAP 协议标识异常：{0}（应为 0）", protocolId));
+                }
                 if (length < 2 || length > 260)
+                {
+                    _lastTransportResetNeeded = true;
                     throw new ModbusCommException("MBAP 长度异常：" + length);
+                }
 
-                byte[] body = ReadStreamExact(length - 1);
+                byte[] body = ReadStreamExact(length - 1, false);
                 ushort receivedId = (ushort)((header[0] << 8) | header[1]);
                 if (receivedId != transactionId)
                 {
@@ -682,6 +802,7 @@ namespace ModbusPoll
                     throw new ModbusCommException(string.Format("响应站号不匹配：请求 {0}，响应 {1}", unitId, frame[6]));
                 return frame;
             }
+            _lastTransportResetNeeded = true;
             throw new ModbusCommException("连续收到过期事务响应，通信可能错乱");
         }
 
@@ -729,15 +850,28 @@ namespace ModbusPoll
             return frame;
         }
 
-        private byte[] ReadStreamExact(int count)
+        private byte[] ReadStreamExact(int count, bool allowAlignedTimeout)
         {
             byte[] buffer = new byte[count];
             int offset = 0;
             while (offset < count)
             {
-                int read = _stream.Read(buffer, offset, count - offset);
+                int read;
+                try
+                {
+                    read = _stream.Read(buffer, offset, count - offset);
+                }
+                catch (Exception ex)
+                {
+                    if (!(allowAlignedTimeout && offset == 0 && IsTimeoutException(ex)))
+                        _lastTransportResetNeeded = true;
+                    throw;
+                }
                 if (read <= 0)
+                {
+                    _lastTransportResetNeeded = true;
                     throw new ModbusCommException("连接已被对端关闭");
+                }
                 offset += read;
             }
             return buffer;
@@ -799,10 +933,12 @@ namespace ModbusPoll
                 }
                 catch (InvalidOperationException ex)
                 {
+                    _lastTransportResetNeeded = true;
                     throw new ModbusCommException("串口已关闭：" + ex.Message, ex);
                 }
                 catch (IOException ex)
                 {
+                    _lastTransportResetNeeded = true;
                     throw new ModbusCommException("串口读取失败：" + ex.Message, ex);
                 }
                 if (value < 0) throw new ModbusCommException("串口未收到数据");
@@ -829,10 +965,12 @@ namespace ModbusPoll
                 }
                 catch (InvalidOperationException ex)
                 {
+                    _lastTransportResetNeeded = true;
                     throw new ModbusCommException("串口已关闭：" + ex.Message, ex);
                 }
                 catch (IOException ex)
                 {
+                    _lastTransportResetNeeded = true;
                     throw new ModbusCommException("串口读取失败：" + ex.Message, ex);
                 }
                 if (read <= 0)
@@ -1020,6 +1158,8 @@ namespace ModbusPoll
             lock (_sync)
             {
                 if (!_open) throw new ModbusCommException("尚未连接设备");
+                _lastTransportResetNeeded = false;
+                EnsureTransportConnected();
 
                 byte[] payload = frame;
                 if (appendCrc && _mode == TransportMode.Rtu)
@@ -1043,15 +1183,24 @@ namespace ModbusPoll
                 }
                 catch (Exception ex)
                 {
+                    HandleTransportFailure(IsSendFailureFatal(ex));
                     throw new ModbusCommException("发送原始报文失败：" + ex.Message, ex);
                 }
 
                 RaiseFrame("TX", payload, "原始报文");
 
                 byte[] response;
-                if (_mode == TransportMode.Tcp) response = ReadStreamAvailable(timeoutMs);
-                else if (_mode == TransportMode.Udp) response = ReceiveUdpAny(timeoutMs);
-                else response = ReadSerialAvailable(timeoutMs);
+                try
+                {
+                    if (_mode == TransportMode.Tcp) response = ReadStreamAvailable(timeoutMs);
+                    else if (_mode == TransportMode.Udp) response = ReceiveUdpAny(timeoutMs);
+                    else response = ReadSerialAvailable(timeoutMs);
+                }
+                catch (Exception)
+                {
+                    HandleTransportFailure(_lastTransportResetNeeded);
+                    throw;
+                }
 
                 if (response != null && response.Length > 0) RaiseFrame("RX", response, "原始报文");
                 return response ?? new byte[0];
@@ -1066,7 +1215,11 @@ namespace ModbusPoll
                 _stream.ReadTimeout = timeoutMs;
                 byte[] buffer = new byte[1024];
                 int first = _stream.Read(buffer, 0, 1);
-                if (first <= 0) return new byte[0];
+                if (first <= 0)
+                {
+                    _lastTransportResetNeeded = true;
+                    throw new ModbusCommException("连接已被对端关闭");
+                }
                 List<byte> bytes = new List<byte>(64);
                 bytes.Add(buffer[0]);
                 for (int round = 0; round < 50; round++)
@@ -1082,13 +1235,23 @@ namespace ModbusPoll
                 }
                 return bytes.ToArray();
             }
+            catch (ModbusCommException)
+            {
+                throw;
+            }
             catch (Exception ex)
             {
-                throw new ModbusCommException(string.Format("原始报文等待响应超时（{0} ms）", timeoutMs), ex);
+                if (IsTimeoutException(ex))
+                    throw new ModbusCommException(string.Format("原始报文等待响应超时（{0} ms）", timeoutMs), ex);
+                _lastTransportResetNeeded = true;
+                throw new ModbusCommException("原始报文接收失败：" + ex.Message, ex);
             }
             finally
             {
-                try { _stream.ReadTimeout = oldTimeout; } catch (Exception) { }
+                if (_stream != null)
+                {
+                    try { _stream.ReadTimeout = oldTimeout; } catch (Exception) { }
+                }
             }
         }
 
@@ -1102,7 +1265,9 @@ namespace ModbusPoll
             }
             catch (SocketException ex)
             {
-                throw new ModbusCommException(string.Format("原始报文等待 UDP 响应超时（{0} ms）", timeoutMs), ex);
+                if (ex.SocketErrorCode == SocketError.TimedOut)
+                    throw new ModbusCommException(string.Format("原始报文等待 UDP 响应超时（{0} ms）", timeoutMs), ex);
+                throw new ModbusCommException("原始报文 UDP 接收失败：" + ex.Message, ex);
             }
         }
 
@@ -1136,11 +1301,20 @@ namespace ModbusPoll
             }
             catch (InvalidOperationException ex)
             {
+                _lastTransportResetNeeded = true;
                 throw new ModbusCommException("串口已关闭：" + ex.Message, ex);
+            }
+            catch (IOException ex)
+            {
+                _lastTransportResetNeeded = true;
+                throw new ModbusCommException("原始报文接收失败：" + ex.Message, ex);
             }
             finally
             {
-                try { _serial.ReadTimeout = oldTimeout; } catch (Exception) { }
+                if (_serial != null)
+                {
+                    try { _serial.ReadTimeout = oldTimeout; } catch (Exception) { }
+                }
             }
         }
 

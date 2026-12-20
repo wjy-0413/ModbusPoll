@@ -109,7 +109,7 @@ namespace ModbusPoll
             Parity = "None";
             StopBits = "One";
             TimeoutMs = 1000;
-            CloseOnError = true;
+            CloseOnError = false;
             Language = "zh";
             Blocks = new List<PollBlock>();
         }

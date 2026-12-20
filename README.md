@@ -4,7 +4,7 @@
 
 > 最新版下载：<https://github.com/wjy-0413/ModbusPoll/releases/latest>
 
-> 当前版本 **1.1.1**：新增中英文界面切换；修复英文界面「字序」标签与下拉框重叠、提示被截断的问题。
+> 当前版本 **1.1.2**：修复发送/接收失败后误断连的问题，默认保持连接并在底层断线时自动重连。
 
 ![界面预览](docs/demo.png)
 ![English UI](docs/demo-en.png)
@@ -15,7 +15,7 @@
 | --- | --- |
 | 正常启动 | 双击 `ModbusPoll.exe` |
 | 演示模式（内置模拟从站，不需要任何设备） | `ModbusPoll.exe --demo`，程序会在 127.0.0.1:15020 启动模拟从站并自动连接 |
-| 协议自检 | `ModbusPoll.exe --selftest`，执行 37 项 CRC / 编址 / 字序 / TCP·UDP·ASCII 收发 / 异常码测试，结果写入 `selftest.log` |
+| 协议自检 | `ModbusPoll.exe --selftest`，执行 48 项 CRC / 编址 / 字序 / TCP·UDP·ASCII 收发 / 异常码 / 保活与自动重连测试，结果写入 `selftest.log` |
 | 界面语言 | 右上角下拉框切换「中文 / English」，保存后自动重启生效；也可用 `--lang en` 临时指定 |
 | 重新编译 | 双击 `build.bat`（调用系统 `csc.exe`，无需安装 Visual Studio） |
 
@@ -140,7 +140,7 @@ MODBUS poll-jy/
 │  └─ quickwrite.png       # 快捷写入对话框截图
 ├─ src/
 │  ├─ Program.cs           # 入口（--demo / --selftest / --config / --lang）
-│  ├─ SelfTest.cs          # 37 项协议自检
+│  ├─ SelfTest.cs          # 48 项协议自检
 │  ├─ Modbus/
 │  │  ├─ ModbusMaster.cs   # 主站协议栈（TCP/UDP/RTU/ASCII、CRC/LRC、原始报文）
 │  │  └─ SimulatedSlave.cs # 演示用模拟从站
@@ -173,7 +173,7 @@ MODBUS poll-jy/
 6. 原始报文：MBAP 封装发送并接收响应
 7. 从站异常响应（非法数据地址 → 异常码 02）
 
-当前结果：**通过 37 项，失败 0 项**。
+当前结果：**通过 48 项，失败 0 项**。
 
 ## 常见问题
 

@@ -31,6 +31,7 @@ namespace ModbusPoll
             TestTcpRoundTrip();
             TestUdpRoundTrip();
             TestSlaveException();
+            TestKeepAliveAndReconnect();
 
             WriteLine("");
             WriteLine(string.Format("结果：通过 {0} 项，失败 {1} 项", _pass, _fail));
@@ -344,6 +345,238 @@ namespace ModbusPoll
                     slave.Dispose();
                 }
             }
+        }
+
+        private static void TestKeepAliveAndReconnect()
+        {
+            WriteLine("");
+            WriteLine("— 6. 发送/接收失败保持连接与自动重连 —");
+
+            Check("AppConfig 默认 CloseOnError == false", !new AppConfig().CloseOnError, "");
+            using (ModbusMaster defaultMaster = new ModbusMaster())
+            {
+                Check("ModbusMaster 默认 CloseOnError == false", !defaultMaster.CloseOnError, "");
+            }
+
+            // TCP：超时保持同一连接；对端断开后保持 IsOpen=true 并自动重连
+            TcpListener listener = null;
+            try
+            {
+                listener = new TcpListener(IPAddress.Loopback, 0);
+                listener.Start();
+                int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+                int acceptCount = 0;
+
+                Thread server = new Thread(delegate ()
+                {
+                    try
+                    {
+                        // 连接 1：第 1 次读故意静默触发超时；第 2 次读正常响应；随后主动关闭连接
+                        using (TcpClient c1 = listener.AcceptTcpClient())
+                        {
+                            Interlocked.Increment(ref acceptCount);
+                            NetworkStream s1 = c1.GetStream();
+                            s1.ReadTimeout = 2000;
+                            byte[] req1 = ReadExactForTest(s1, 12);
+                            if (req1 == null) return;
+                            // 故意不回复 req1，等待主站超时后再读下一条请求
+                            byte[] req2 = ReadExactForTest(s1, 12);
+                            if (req2 == null) return;
+                            byte[] resp2 = BuildReadHoldingRespForTest(req2, 0x1234);
+                            s1.Write(resp2, 0, resp2.Length);
+                        }
+
+                        // 连接 2：正常响应 1 次，然后主动断开，测试 SendRaw 失败后自动重连
+                        using (TcpClient c2 = listener.AcceptTcpClient())
+                        {
+                            Interlocked.Increment(ref acceptCount);
+                            NetworkStream s2 = c2.GetStream();
+                            s2.ReadTimeout = 2000;
+                            byte[] req3 = ReadExactForTest(s2, 12);
+                            if (req3 == null) return;
+                            byte[] resp3 = BuildReadHoldingRespForTest(req3, 0x5678);
+                            s2.Write(resp3, 0, resp3.Length);
+                        }
+
+                        // 连接 3：响应 SendRaw
+                        using (TcpClient c3 = listener.AcceptTcpClient())
+                        {
+                            Interlocked.Increment(ref acceptCount);
+                            NetworkStream s3 = c3.GetStream();
+                            s3.ReadTimeout = 2000;
+                            byte[] req4 = ReadExactForTest(s3, 12);
+                            if (req4 == null) return;
+                            byte[] resp4 = BuildReadHoldingRespForTest(req4, 0x9ABC);
+                            s3.Write(resp4, 0, resp4.Length);
+                        }
+                    }
+                    catch (Exception) { }
+                });
+                server.IsBackground = true;
+                server.Start();
+
+                using (ModbusMaster master = new ModbusMaster())
+                {
+                    master.ConnectTcp("127.0.0.1", port, 250);
+
+                    bool timeoutCaught = false;
+                    try { master.ReadHoldingRegisters(1, 0, 1); }
+                    catch (ModbusCommException) { timeoutCaught = true; }
+                    Check("TCP 超时抛出异常且保持连接", timeoutCaught && master.IsOpen,
+                        "IsOpen=" + master.IsOpen);
+
+                    ushort[] r2 = master.ReadHoldingRegisters(1, 0, 1);
+                    Check("TCP 超时后复用原连接读取成功",
+                        r2.Length == 1 && r2[0] == 0x1234 && Thread.VolatileRead(ref acceptCount) == 1,
+                        string.Format("值 0x{0:X4}，连接次数 {1}", r2[0], Thread.VolatileRead(ref acceptCount)));
+
+                    Thread.Sleep(50);
+                    bool dropCaught = false;
+                    try { master.ReadHoldingRegisters(1, 0, 1); }
+                    catch (ModbusCommException) { dropCaught = true; }
+                    Check("TCP 对端断开后抛出异常且不掉线", dropCaught && master.IsOpen,
+                        "IsOpen=" + master.IsOpen);
+
+                    ushort[] r3 = master.ReadHoldingRegisters(1, 0, 1);
+                    Check("TCP 下次请求自动重连成功",
+                        r3.Length == 1 && r3[0] == 0x5678 && Thread.VolatileRead(ref acceptCount) == 2,
+                        string.Format("值 0x{0:X4}，连接次数 {1}", r3[0], Thread.VolatileRead(ref acceptCount)));
+
+                    Thread.Sleep(50);
+                    byte[] rawReq = ModbusMaster.WrapTcpFrame(new byte[] { 0x01, 0x03, 0x00, 0x00, 0x00, 0x01 }, 1);
+                    bool rawDropCaught = false;
+                    try { master.SendRaw(rawReq, false, 250); }
+                    catch (ModbusCommException) { rawDropCaught = true; }
+                    Check("SendRaw 对端断开后抛出异常且不掉线", rawDropCaught && master.IsOpen,
+                        "IsOpen=" + master.IsOpen);
+
+                    byte[] rawResp = master.SendRaw(rawReq, false, 250);
+                    ushort rawVal = rawResp.Length >= 11 ? (ushort)((rawResp[9] << 8) | rawResp[10]) : (ushort)0;
+                    Check("SendRaw 下次发送自动重连成功",
+                        rawResp.Length == 11 && rawVal == 0x9ABC && Thread.VolatileRead(ref acceptCount) == 3,
+                        string.Format("值 0x{0:X4}，连接次数 {1}", rawVal, Thread.VolatileRead(ref acceptCount)));
+                }
+            }
+            catch (Exception ex)
+            {
+                Check("TCP 保持连接与自动重连", false, ex.GetType().Name + ": " + ex.Message);
+            }
+            finally
+            {
+                if (listener != null) listener.Stop();
+            }
+
+            // UDP：超时保持连接，后续响应正常
+            UdpClient udpServer = null;
+            try
+            {
+                udpServer = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+                udpServer.Client.ReceiveTimeout = 2000;
+                int udpPort = ((IPEndPoint)udpServer.Client.LocalEndPoint).Port;
+                UdpClient udpRef = udpServer;
+                Thread udpThread = new Thread(delegate ()
+                {
+                    try
+                    {
+                        IPEndPoint remote = new IPEndPoint(IPAddress.Any, 0);
+                        // 第 1 包故意忽略
+                        udpRef.Receive(ref remote);
+                        // 第 2 包正常回复
+                        byte[] req = udpRef.Receive(ref remote);
+                        byte[] resp = BuildReadHoldingRespForTest(req, 0x4321);
+                        udpRef.Send(resp, resp.Length, remote);
+                    }
+                    catch (Exception) { }
+                });
+                udpThread.IsBackground = true;
+                udpThread.Start();
+
+                using (ModbusMaster master = new ModbusMaster())
+                {
+                    master.ConnectUdp("127.0.0.1", udpPort, 200);
+                    bool udpTimeout = false;
+                    try { master.ReadHoldingRegisters(1, 0, 1); }
+                    catch (ModbusCommException) { udpTimeout = true; }
+                    Check("UDP 超时抛出异常且保持连接", udpTimeout && master.IsOpen,
+                        "IsOpen=" + master.IsOpen);
+
+                    ushort[] values = master.ReadHoldingRegisters(1, 0, 1);
+                    Check("UDP 超时后继续读取成功", values.Length == 1 && values[0] == 0x4321,
+                        values.Length == 1 ? string.Format("0x{0:X4}", values[0]) : "(空)");
+                }
+            }
+            catch (Exception ex)
+            {
+                Check("UDP 超时保持连接", false, ex.GetType().Name + ": " + ex.Message);
+            }
+            finally
+            {
+                if (udpServer != null) udpServer.Close();
+            }
+
+            // 显式开启 CloseOnError = true 时仍按原契约断连
+            TcpListener compatListener = null;
+            try
+            {
+                compatListener = new TcpListener(IPAddress.Loopback, 0);
+                compatListener.Start();
+                int port = ((IPEndPoint)compatListener.LocalEndpoint).Port;
+                Thread compatThread = new Thread(delegate ()
+                {
+                    try
+                    {
+                        using (TcpClient c = compatListener.AcceptTcpClient())
+                        {
+                            Thread.Sleep(500);
+                        }
+                    }
+                    catch (Exception) { }
+                });
+                compatThread.IsBackground = true;
+                compatThread.Start();
+
+                using (ModbusMaster master = new ModbusMaster())
+                {
+                    master.CloseOnError = true;
+                    master.ConnectTcp("127.0.0.1", port, 200);
+                    bool errCaught = false;
+                    try { master.ReadHoldingRegisters(1, 0, 1); }
+                    catch (ModbusCommException) { errCaught = true; }
+                    Check("显式 CloseOnError=true 仍可断开", errCaught && !master.IsOpen,
+                        "IsOpen=" + master.IsOpen);
+                }
+            }
+            catch (Exception ex)
+            {
+                Check("显式 CloseOnError=true 兼容性", false, ex.GetType().Name + ": " + ex.Message);
+            }
+            finally
+            {
+                if (compatListener != null) compatListener.Stop();
+            }
+        }
+
+        private static byte[] ReadExactForTest(NetworkStream stream, int count)
+        {
+            byte[] buf = new byte[count];
+            int offset = 0;
+            while (offset < count)
+            {
+                int n = stream.Read(buf, offset, count - offset);
+                if (n <= 0) return null;
+                offset += n;
+            }
+            return buf;
+        }
+
+        private static byte[] BuildReadHoldingRespForTest(byte[] req, ushort value)
+        {
+            return new byte[]
+            {
+                req[0], req[1], 0, 0, 0, 5,
+                req[6], 0x03, 0x02,
+                (byte)(value >> 8), (byte)(value & 0xFF)
+            };
         }
     }
 }

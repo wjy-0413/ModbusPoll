@@ -279,7 +279,7 @@ namespace ModbusPoll
                 config.Parity = ParityText();
                 config.StopBits = StopBitsText();
                 config.TimeoutMs = (int)_numTimeout.Value;
-                config.CloseOnError = true;
+                config.CloseOnError = false;
                 config.Language = I18n.Language;
                 lock (_blocksLock)
                 {
@@ -1334,12 +1334,14 @@ namespace ModbusPoll
 
                 string captured = result;
                 bool capturedOk = ok;
+                bool lost = !capturedOk && !_master.IsOpen;
                 Post(delegate
                 {
                     _btnWrite.Enabled = true;
                     _lblWriteResult.ForeColor = capturedOk ? UiTheme.Success : UiTheme.Danger;
                     _lblWriteResult.Text = captured;
                     if (!capturedOk) SetLastError(captured);
+                    if (lost) OnConnectionLost();
                 });
             });
         }
@@ -1473,9 +1475,11 @@ namespace ModbusPoll
 
                     if (!ok)
                     {
+                        bool lost = !_master.IsOpen;
                         Post(delegate
                         {
                             finished(false, I18n.F("第 {0} 次失败：{1}", index, I18n.Dyn(capturedMessage)));
+                            if (lost) OnConnectionLost();
                         });
                         return;
                     }
@@ -1787,11 +1791,13 @@ namespace ModbusPoll
                 catch (Exception ex)
                 {
                     string message = ex.Message;
+                    bool lost = !_master.IsOpen;
                     Post(delegate
                     {
                         _lblRawStatus.ForeColor = UiTheme.Danger;
                         _lblRawStatus.Text = message;
                         SetLastError(message);
+                        if (lost) OnConnectionLost();
                     });
                 }
             });
